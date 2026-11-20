@@ -91,6 +91,21 @@
                 background: #e74c3c;
             }
 
+            .start-stop-btn.pause-btn {
+                background: #f39c12;
+            }
+
+            .start-stop-btn.pause-btn.paused {
+                background: #27ae60;
+            }
+
+            .buttons-row {
+                display: flex;
+                gap: 16px;
+                flex-wrap: wrap;
+                justify-content: center;
+            }
+
             @media (max-width: 600px) {
                 #statusSpan {
                     font-size: 28px;
@@ -134,6 +149,8 @@
             let setSize = 40;
             let completedRounds = 0;
             let isPlaying = false;
+            let isPaused = false;
+            let pausedAt = null;
             let progressTimerId = null;
             let progressStartTime = null;
             let progressDurationMs = 0;
@@ -165,6 +182,10 @@
                         break;
                     case "Enter":
                         startPlaying();
+                        break;
+                    case "p":
+                    case "P":
+                        togglePause();
                         break;
                     case " ":
                     case "Escape":
@@ -205,14 +226,53 @@
 
                 completedRounds = 0;
                 isPlaying = true;
+                isPaused = false;
+                pausedAt = null;
                 renderProgressBar(0);
                 displayInterval();
             }
 
             function stopPlaying() {
                 isPlaying = false;
+                isPaused = false;
+                pausedAt = null;
                 stopProgressBar();
                 displayInterval();
+            }
+
+            function togglePause() {
+                if (!isPlaying) {
+                    return;
+                }
+
+                if (isPaused) {
+                    // Shift the progress bar start so it continues where it stopped.
+                    if (progressStartTime !== null && pausedAt !== null) {
+                        progressStartTime += performance.now() - pausedAt;
+                    }
+                    isPaused = false;
+                    pausedAt = null;
+                } else {
+                    isPaused = true;
+                    pausedAt = performance.now();
+                }
+
+                displayInterval();
+            }
+
+            // Waits for `ms` of non-paused time. Returns early if playing stops.
+            async function waitWhilePlaying(ms) {
+                let remainingMs = ms;
+                let lastTick = performance.now();
+
+                while (remainingMs > 0 && isPlaying) {
+                    await sleep(Math.min(remainingMs, 50));
+                    const now = performance.now();
+                    if (!isPaused) {
+                        remainingMs -= now - lastTick;
+                    }
+                    lastTick = now;
+                }
             }
 
             function togglePlaying() {
@@ -228,7 +288,7 @@
                 while (true) {
                     if (!isPlaying) { await sleep(1000); }
 
-                    if (isPlaying) { await sleep(secondIntervalMs); }
+                    if (isPlaying) { await waitWhilePlaying(secondIntervalMs); }
                     if (isPlaying) {
                         resetProgressBar();
                         playBeep();
@@ -236,7 +296,7 @@
                     }
 
                     if (isPlaying) {
-                        await sleep(intervalMs);
+                        await waitWhilePlaying(intervalMs);
                     }
 
                     if (isPlaying) {
@@ -314,7 +374,7 @@
             function displayInterval() {
                 const roundsLeft = Math.max(setSize - completedRounds, 0);
                 const statusSpan = document.getElementById("statusSpan");
-                if (statusSpan) statusSpan.textContent = `Sound is ${isPlaying ? "ON" : "OFF"}.`;
+                if (statusSpan) statusSpan.textContent = `Sound is ${isPlaying ? (isPaused ? "PAUSED" : "ON") : "OFF"}.`;
                 const roundSpan = document.getElementById("roundSpan");
                 if (roundSpan) roundSpan.textContent = `Round ${completedRounds}/${setSize} (${roundsLeft} left).`;
 
@@ -331,6 +391,13 @@
                 if (btn) {
                     btn.textContent = isPlaying ? "Stop" : "Start";
                     btn.classList.toggle("active", isPlaying);
+                }
+
+                const pauseBtn = document.getElementById("pauseResumeBtn");
+                if (pauseBtn) {
+                    pauseBtn.hidden = !isPlaying;
+                    pauseBtn.textContent = isPaused ? "Resume" : "Pause";
+                    pauseBtn.classList.toggle("paused", isPaused);
                 }
             }
 
@@ -385,7 +452,7 @@
                 }
 
                 const updateProgress = () => {
-                    if (!isPlaying || progressStartTime === null) {
+                    if (!isPlaying || isPaused || progressStartTime === null) {
                         return;
                     }
 
@@ -457,8 +524,11 @@
                 <span class="hint">↕</span>
             </div>
         </div>
-        <button id="startStopBtn" class="start-stop-btn" onclick="togglePlaying()">Start</button>
+        <div class="buttons-row">
+            <button id="pauseResumeBtn" class="start-stop-btn pause-btn" onclick="togglePause()" hidden>Pause</button>
+            <button id="startStopBtn" class="start-stop-btn" onclick="togglePlaying()">Start</button>
+        </div>
         <span id="progressBar" style="display: block; width: min(700px, 80vw); height: 32px; border: 2px solid #34495e; border-radius: 4px; background: linear-gradient(to right, #e67e22 0%, #e67e22 0%, #d5dbdb 0%, #d5dbdb 100%);"></span>
-        <span id="helpSpan">Scroll/swipe zones to tune &bull; Arrows adjust times &bull; +/- adjusts set size</span>
+        <span id="helpSpan">Scroll/swipe zones to tune &bull; Arrows adjust times &bull; +/- adjusts set size &bull; P pauses/resumes</span>
     </body>
 </html>
